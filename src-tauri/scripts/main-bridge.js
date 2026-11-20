@@ -41,6 +41,11 @@
       lastBadge = n;
       send("gd_set_badge", { count: n });
     };
+    // The screen recorder records here only when this is true. WebView2 (Windows) and
+    // WKWebView on recent macOS have getDisplayMedia with the system's own picker; an
+    // older macOS webview has none, and the recorder then points at the browser.
+    var media = window.navigator && window.navigator.mediaDevices;
+    window.gdCanRecord = !!(media && typeof media.getDisplayMedia === "function");
     // The shell's own version, so the web app's build badge can show it.
     window.gdVersion = GD_VERSION;
   } catch (_e) { /* ignore */ }
