@@ -21,6 +21,7 @@ use tauri_plugin_updater::UpdaterExt;
 #[cfg(target_os = "macos")]
 use tauri::{RunEvent, TitleBarStyle};
 
+mod badge;
 mod pending_update;
 mod security;
 use pending_update::PendingUpdate;
@@ -366,6 +367,27 @@ fn gd_log(app: AppHandle, window: WebviewWindow, msg: String) -> Result<(), Stri
     Ok(())
 }
 
+// Unread notifications on the app icon, like Slack: the number on the macOS Dock,
+// a red dot with the number on the Windows taskbar button. Zero clears it.
+#[tauri::command]
+fn gd_set_badge(window: WebviewWindow, count: u32) -> Result<(), String> {
+    authorize(&window, "gd_set_badge")?;
+    let count = count.min(badge::MAX_COUNT);
+    #[cfg(windows)]
+    {
+        let overlay = (count > 0).then(|| {
+            tauri::image::Image::new_owned(badge::overlay_rgba(count), badge::OVERLAY_SIZE, badge::OVERLAY_SIZE)
+        });
+        window.set_overlay_icon(overlay).map_err(|e| e.to_string())
+    }
+    #[cfg(not(windows))]
+    {
+        window
+            .set_badge_count((count > 0).then_some(i64::from(count)))
+            .map_err(|e| e.to_string())
+    }
+}
+
 #[tauri::command]
 fn gd_open_task(app: AppHandle, window: WebviewWindow, task_id: String) -> Result<(), String> {
     authorize(&window, "gd_open_task")?;
@@ -618,6 +640,7 @@ pub fn run() {
             gd_focus_started,
             gd_app_ready,
             gd_log,
+            gd_set_badge,
             gd_open_task,
             gd_resize_pill,
             gd_move_pill,
