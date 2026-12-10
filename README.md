@@ -56,6 +56,14 @@ check, Clippy and Rust unit tests on macOS and Windows. Both native jobs must pa
 before this migration is considered compile-verified. Installer signing, real
 update installation and platform interaction still require separate validation.
 
+## Screen and microphone recording
+
+- **Windows:** the shell sets `window.gdCanRecord`, so the web app offers screen
+  recording. WebView2 shows its own screen picker and microphone prompt.
+- **macOS:** `src-tauri/Info.plist` and `src-tauri/Entitlements.plist` let the signed
+  app ask for the microphone. Screen recording is not advertised: it has not been
+  proven in WKWebView under Tauri.
+
 ## How it works
 
 - `src-tauri/src/lib.rs` — creates the windows and loads the live URL. External

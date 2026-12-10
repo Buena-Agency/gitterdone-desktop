@@ -33,6 +33,10 @@
     window.gdLog = function (m) { send("gd_log", { msg: String(m) }); };
     // The shell's own version, so the web app's build badge can show it.
     window.gdVersion = GD_VERSION;
+    // The web app offers "Record my screen" in the shell only when this is true.
+    // Windows only (WebView2 brings its own screen picker). macOS stays unset
+    // until getDisplayMedia has been proven in a packaged WKWebView build.
+    if (/^Win/.test(navigator.platform)) window.gdCanRecord = true;
   } catch (_e) { /* ignore */ }
 
   // Detect when the app has rendered its first REAL screen (logged-in app or
