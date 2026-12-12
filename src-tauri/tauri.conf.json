@@ -30,7 +30,8 @@
     "longDescription": "Desktop shell for Gitterdone — always loads the latest deployed web app.",
     "macOS": {
       "minimumSystemVersion": "10.15",
-      "hardenedRuntime": true
+      "hardenedRuntime": true,
+      "entitlements": "Entitlements.plist"
     },
     "windows": {
       "nsis": {

@@ -7,7 +7,7 @@ const main = await readFile(new URL('../src-tauri/scripts/main-bridge.js', impor
 const pill = await readFile(new URL('../src-tauri/scripts/pill-bridge.js', import.meta.url), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(source = main, invoke = () => Promise.resolve()) {
+function harness(source = main, invoke = () => Promise.resolve(), platform = 'Win32') {
   const events = new Map();
   const calls = [];
   let chrome = null;
@@ -38,7 +38,7 @@ function harness(source = main, invoke = () => Promise.resolve()) {
     addEventListener: (name, callback) => events.set(name, callback),
   };
   vm.runInNewContext(source, {
-    window, document, navigator: { platform: 'Win32', userAgent: 'test' },
+    window, document, navigator: { platform, userAgent: 'test' },
     MutationObserver: class { constructor(callback) { mutation = callback; } observe() {} disconnect() {} },
     requestAnimationFrame: callback => callback(),
     Promise, Error,
@@ -56,6 +56,16 @@ test('bridge advertises the version and readiness only once after real UI appear
   assert.equal(h.calls.at(-1).name, 'gd_focus_started');
   assert.equal(h.calls.at(-1).args.taskId, 'fake-task');
   await flush();
+});
+
+test('screen recording is advertised on Windows only', () => {
+  assert.equal(harness().window.gdCanRecord, true);
+  for (const platform of ['MacIntel', 'Linux x86_64', '']) {
+    const h = harness(main, undefined, platform);
+    assert.equal(h.window.gdDesktop, true);
+    assert.equal(h.window.gdCanRecord, undefined, platform);
+  }
+  assert.equal(harness(pill).window.gdCanRecord, undefined);
 });
 
 test('update notification is deduplicated and never installs without a click', () => {

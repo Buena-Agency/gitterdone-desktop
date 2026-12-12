@@ -10,6 +10,20 @@ test('Windows has an NSIS installer and macOS keeps app plus DMG', async () => {
   assert.deepEqual(mac.bundle.targets, ['app', 'dmg']);
 });
 
+test('macOS declares why it wants the microphone and may open it under the hardened runtime', async () => {
+  const { macOS } = JSON.parse(await read('src-tauri/tauri.conf.json')).bundle;
+  assert.equal(macOS.hardenedRuntime, true);
+  assert.equal(macOS.entitlements, 'Entitlements.plist');
+  const entitlements = await read('src-tauri/Entitlements.plist');
+  assert.deepEqual([...entitlements.matchAll(/<key>([^<]+)<\/key>/g)].map(match => match[1]),
+    ['com.apple.security.device.audio-input']);
+  assert.match(entitlements, /audio-input<\/key>\s*<true\/>/);
+  // Tauri merges src-tauri/Info.plist into the bundle by its file name.
+  const info = await read('src-tauri/Info.plist');
+  assert.match(info, /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
+  assert.doesNotMatch(info, /NSCameraUsageDescription/);
+});
+
 test('direct cargo checks use features matching the configured transparent macOS windows', async () => {
   const config = JSON.parse(await read('src-tauri/tauri.conf.json'));
   const cargo = await read('src-tauri/Cargo.toml');
