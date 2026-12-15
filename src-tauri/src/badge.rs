@@ -121,4 +121,12 @@ mod tests {
         assert_ne!(overlay_rgba(1), overlay_rgba(2));
         assert_eq!(overlay_rgba(10), overlay_rgba(250));
     }
+
+    #[test]
+    fn every_count_draws_without_panicking() {
+        let len = (OVERLAY_SIZE * OVERLAY_SIZE * 4) as usize;
+        for count in (0..=MAX_COUNT).chain([MAX_COUNT + 1, u32::MAX]) {
+            assert_eq!(overlay_rgba(count).len(), len, "{count}");
+        }
+    }
 }
