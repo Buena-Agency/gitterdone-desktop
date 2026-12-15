@@ -31,6 +31,16 @@
     window.gdAppReady = function () { send("gd_app_ready"); };
     // Forward a diagnostic line to the shell's stdout / gd-session.log.
     window.gdLog = function (m) { send("gd_log", { msg: String(m) }); };
+    // Unread notifications → the counter on the app icon (0 clears it). Only a
+    // change reaches the shell: the web app reports again on every re-render.
+    var lastBadge = -1;
+    window.gdSetBadge = function (count) {
+      var n = Math.floor(Number(count));
+      n = isFinite(n) && n > 0 ? Math.min(n, 9999) : 0;
+      if (n === lastBadge) return;
+      lastBadge = n;
+      send("gd_set_badge", { count: n });
+    };
     // The shell's own version, so the web app's build badge can show it.
     window.gdVersion = GD_VERSION;
     // The web app offers "Record my screen" in the shell only when this is true.

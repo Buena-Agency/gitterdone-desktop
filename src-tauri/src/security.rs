@@ -46,7 +46,7 @@ pub fn command_allowed(label: &str, url: &Url, command: &str) -> bool {
     match label {
         "main" => matches!(
             command,
-            "gd_focus_started" | "gd_app_ready" | "gd_log" | "gd_quit_and_install"
+            "gd_focus_started" | "gd_app_ready" | "gd_log" | "gd_set_badge" | "gd_quit_and_install"
         ),
         "pill" if matches!(url.path(), "/pill" | "/pill/") => matches!(
             command,
@@ -146,7 +146,7 @@ mod tests {
     fn commands_are_bound_to_the_native_caller_and_pill_path() {
         let main = url("https://app.gitterdone.org/");
         let pill = url("https://app.gitterdone.org/pill?compact=true");
-        let main_commands = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_quit_and_install"];
+        let main_commands = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_quit_and_install"];
         let pill_commands = ["gd_open_task", "gd_resize_pill", "gd_move_pill", "gd_set_anim", "gd_log"];
         for command in main_commands.iter().chain(pill_commands.iter()) {
             assert_eq!(command_allowed("main", &main, command), main_commands.contains(command));

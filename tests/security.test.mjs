@@ -7,9 +7,9 @@ import { test } from 'node:test';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const json = (path) => JSON.parse(read(path));
-const commands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_open_task',
+const commands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_open_task',
   'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_quit_and_install'];
-const mainCommands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_quit_and_install'];
+const mainCommands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_quit_and_install'];
 const pillCommands = ['gd_open_task', 'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_log'];
 
 function permissionCommands(identifier) {

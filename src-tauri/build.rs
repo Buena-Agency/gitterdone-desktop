@@ -5,6 +5,7 @@ fn main() {
         "gd_focus_started",
         "gd_app_ready",
         "gd_log",
+        "gd_set_badge",
         "gd_open_task",
         "gd_resize_pill",
         "gd_move_pill",

@@ -130,3 +130,11 @@ test('fire-and-forget main and pill calls contain native ACL rejection', async (
     'gd_open_task', 'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_log',
   ]);
 });
+
+test('unread badge sends only changes, as a bounded whole number', async () => {
+  const h = harness();
+  h.window.gdSetBadge(3); h.window.gdSetBadge(3); h.window.gdSetBadge('4');
+  h.window.gdSetBadge(-2); h.window.gdSetBadge(NaN); h.window.gdSetBadge(1e9); h.window.gdSetBadge(2.7);
+  await flush();
+  assert.deepEqual(h.calls.filter(call => call.name === 'gd_set_badge').map(call => call.args.count), [3, 4, 0, 9999, 2]);
+});
