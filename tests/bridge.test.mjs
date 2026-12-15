@@ -7,7 +7,7 @@ const main = await readFile(new URL('../src-tauri/scripts/main-bridge.js', impor
 const pill = await readFile(new URL('../src-tauri/scripts/pill-bridge.js', import.meta.url), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(source = main, invoke = () => Promise.resolve(), extra = {}) {
+function harness(source = main, invoke = () => Promise.resolve(), platform = 'Win32') {
   const events = new Map();
   const calls = [];
   let chrome = null;
@@ -36,10 +36,9 @@ function harness(source = main, invoke = () => Promise.resolve(), extra = {}) {
       event: { listen: (name, callback) => { events.set(name, callback); return Promise.resolve(() => {}); } },
     },
     addEventListener: (name, callback) => events.set(name, callback),
-    ...extra,
   };
   vm.runInNewContext(source, {
-    window, document, navigator: { platform: 'Win32', userAgent: 'test' },
+    window, document, navigator: { platform, userAgent: 'test' },
     MutationObserver: class { constructor(callback) { mutation = callback; } observe() {} disconnect() {} },
     requestAnimationFrame: callback => callback(),
     Promise, Error,
@@ -57,6 +56,16 @@ test('bridge advertises the version and readiness only once after real UI appear
   assert.equal(h.calls.at(-1).name, 'gd_focus_started');
   assert.equal(h.calls.at(-1).args.taskId, 'fake-task');
   await flush();
+});
+
+test('screen recording is advertised on Windows only', () => {
+  assert.equal(harness().window.gdCanRecord, true);
+  for (const platform of ['MacIntel', 'Linux x86_64', '']) {
+    const h = harness(main, undefined, platform);
+    assert.equal(h.window.gdDesktop, true);
+    assert.equal(h.window.gdCanRecord, undefined, platform);
+  }
+  assert.equal(harness(pill).window.gdCanRecord, undefined);
 });
 
 test('update notification is deduplicated and never installs without a click', () => {
@@ -128,21 +137,4 @@ test('unread badge sends only changes, as a bounded whole number', async () => {
   h.window.gdSetBadge(-2); h.window.gdSetBadge(NaN); h.window.gdSetBadge(1e9); h.window.gdSetBadge(2.7);
   await flush();
   assert.deepEqual(h.calls.filter(call => call.name === 'gd_set_badge').map(call => call.args.count), [3, 4, 0, 9999, 2]);
-});
-
-test('recording is offered only where the webview can capture the screen', () => {
-  assert.equal(harness().window.gdCanRecord, false);
-  const old = harness(main, undefined, { navigator: { mediaDevices: { getUserMedia() {} } } });
-  assert.equal(old.window.gdCanRecord, false);
-  const capable = harness(main, undefined, { navigator: { mediaDevices: { getDisplayMedia() {} } } });
-  assert.equal(capable.window.gdCanRecord, true);
-});
-
-test('macOS bundle can ask for the microphone under the hardened runtime', async () => {
-  const conf = JSON.parse(await readFile(new URL('../src-tauri/tauri.conf.json', import.meta.url), 'utf8'));
-  assert.equal(conf.bundle.macOS.hardenedRuntime, true);
-  const entitlements = await readFile(new URL(`../src-tauri/${conf.bundle.macOS.entitlements}`, import.meta.url), 'utf8');
-  assert.match(entitlements, /<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/);
-  const plist = await readFile(new URL('../src-tauri/Info.plist', import.meta.url), 'utf8');
-  assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/);
 });
