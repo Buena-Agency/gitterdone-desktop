@@ -46,7 +46,12 @@ pub fn command_allowed(label: &str, url: &Url, command: &str) -> bool {
     match label {
         "main" => matches!(
             command,
-            "gd_focus_started" | "gd_app_ready" | "gd_log" | "gd_set_badge" | "gd_quit_and_install"
+            "gd_focus_started"
+                | "gd_app_ready"
+                | "gd_log"
+                | "gd_set_badge"
+                | "gd_set_quick_task_shortcuts"
+                | "gd_quit_and_install"
         ),
         "pill" if matches!(url.path(), "/pill" | "/pill/") => matches!(
             command,
@@ -54,6 +59,45 @@ pub fn command_allowed(label: &str, url: &Url, command: &str) -> bool {
         ),
         _ => false,
     }
+}
+
+/// How many global "Create task" shortcuts the person can have at once.
+pub const QUICK_TASK_SLOTS: usize = 2;
+
+const QUICK_TASK_NAMED_KEYS: [&str; 28] = [
+    "Space", "Enter", "Tab", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown", "Up",
+    "Down", "Left", "Right", "Plus", "Minus", "Period", "Comma", "Slash", "Backslash", "Semicolon",
+    "Quote", "Backquote", "BracketLeft", "BracketRight", "Equal", "Escape", "CapsLock",
+];
+
+/// The accelerator when `value` is a global shortcut the shell will register, else None. It is the rule
+/// the web app applies (lib/quickTaskShortcut.ts): one main key and Ctrl/Cmd or Alt, so a bare letter
+/// is never taken from every other app. The page's value is untrusted input here, so it is checked again.
+pub fn quick_task_accelerator(value: &str) -> Option<String> {
+    if value.len() > 64 {
+        return None;
+    }
+    let mut parts: Vec<&str> = value.split('+').map(str::trim).collect();
+    let key = parts.pop()?;
+    let function_key = key.starts_with('F')
+        && !key[1..].starts_with('0')
+        && key[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n));
+    let single = key.len() == 1 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit());
+    if !(single || function_key || QUICK_TASK_NAMED_KEYS.contains(&key)) {
+        return None;
+    }
+    let order = ["CommandOrControl", "Alt", "Shift"];
+    if parts.iter().any(|m| !order.contains(m)) {
+        return None;
+    }
+    let has = |m: &str| parts.contains(&m);
+    let used = order.iter().filter(|m| has(m)).count();
+    if parts.len() != used || !(has("CommandOrControl") || has("Alt")) {
+        return None;
+    }
+    let mut out: Vec<&str> = order.iter().copied().filter(|m| has(m)).collect();
+    out.push(key);
+    Some(out.join("+"))
 }
 
 pub fn task_url(task_id: &str) -> Result<Url, &'static str> {
@@ -146,7 +190,10 @@ mod tests {
     fn commands_are_bound_to_the_native_caller_and_pill_path() {
         let main = url("https://app.gitterdone.org/");
         let pill = url("https://app.gitterdone.org/pill?compact=true");
-        let main_commands = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_quit_and_install"];
+        let main_commands = [
+            "gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_set_quick_task_shortcuts",
+            "gd_quit_and_install",
+        ];
         let pill_commands = ["gd_open_task", "gd_resize_pill", "gd_move_pill", "gd_set_anim", "gd_log"];
         for command in main_commands.iter().chain(pill_commands.iter()) {
             assert_eq!(command_allowed("main", &main, command), main_commands.contains(command));
@@ -159,6 +206,25 @@ mod tests {
         assert!(!command_allowed("main", &main, "unknown"));
         assert!(!command_allowed("pill", &url("https://app.gitterdone.org/pill/extra"), "gd_open_task"));
         assert!(command_allowed("pill", &url("https://app.gitterdone.org/pill/"), "gd_open_task"));
+    }
+
+    #[test]
+    fn quick_task_shortcuts_need_a_main_key_and_ctrl_cmd_or_alt() {
+        for (value, want) in [
+            ("Alt+N", "Alt+N"),
+            ("Shift+CommandOrControl+Space", "CommandOrControl+Shift+Space"),
+            ("CommandOrControl+F12", "CommandOrControl+F12"),
+            ("Alt+Shift+5", "Alt+Shift+5"),
+        ] {
+            assert_eq!(quick_task_accelerator(value).as_deref(), Some(want), "{value}");
+        }
+        let too_long = format!("Alt+{}", "N".repeat(64));
+        for value in [
+            "", "N", "Shift+N", "Space", "CommandOrControl", "CommandOrControl+Nope", "Super+N", "Alt+Alt+N",
+            "Alt+n", "Alt+F0", "Alt+F25", "Alt+F01", "Alt+N+M", "Alt++", too_long.as_str(),
+        ] {
+            assert_eq!(quick_task_accelerator(value), None, "{value}");
+        }
     }
 
     #[test]
