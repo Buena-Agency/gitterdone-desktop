@@ -15,6 +15,9 @@ fn main() {
         "gd_request_notifications",
         "gd_notify",
         "gd_close_notification",
+        "gd_push_register",
+        "gd_push_unregister",
+        "gd_push_take_open",
     ]);
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest))
         .expect("failed to build desktop permission manifest");

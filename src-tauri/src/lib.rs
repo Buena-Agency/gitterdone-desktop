@@ -24,6 +24,8 @@ use tauri::{RunEvent, TitleBarStyle};
 mod badge;
 #[cfg(target_os = "macos")]
 mod notify;
+#[cfg(target_os = "macos")]
+mod push;
 mod pending_update;
 mod security;
 use pending_update::PendingUpdate;
@@ -435,6 +437,46 @@ fn gd_close_notification(window: WebviewWindow, tag: String) -> Result<(), Strin
     Ok(())
 }
 
+/// Apple's push token for this Mac (see push.rs), asking for permission the first time; null when there is
+/// none. The same answer as the iOS app gives its page.
+#[tauri::command]
+async fn gd_push_register(app: AppHandle, window: WebviewWindow) -> Result<Option<serde_json::Value>, String> {
+    authorize(&window, "gd_push_register")?;
+    #[cfg(target_os = "macos")]
+    {
+        if notify::request().await != "granted" {
+            return Ok(None);
+        }
+        let environment = if cfg!(debug_assertions) { "sandbox" } else { "production" };
+        Ok(push::register(&app).await.map(|token| serde_json::json!({ "token": token, "environment": environment })))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn gd_push_unregister(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    authorize(&window, "gd_push_unregister")?;
+    #[cfg(target_os = "macos")]
+    push::unregister(&app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
+}
+
+/// What a clicked push opens, once.
+#[tauri::command]
+fn gd_push_take_open(window: WebviewWindow) -> Result<Option<serde_json::Value>, String> {
+    authorize(&window, "gd_push_take_open")?;
+    #[cfg(target_os = "macos")]
+    return Ok(push::take_open().map(|target| serde_json::json!(target)));
+    #[cfg(not(target_os = "macos"))]
+    Ok(None)
+}
+
 #[tauri::command]
 fn gd_open_task(app: AppHandle, window: WebviewWindow, task_id: String) -> Result<(), String> {
     authorize(&window, "gd_open_task")?;
@@ -547,6 +589,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Main window — loads the live app, hidden until the splash is dismissed.
     #[cfg(target_os = "macos")]
     let notifications = {
+        push::install();
         notify::install(app);
         notify::permission_at_launch()
     };
@@ -705,6 +748,9 @@ pub fn run() {
             gd_request_notifications,
             gd_notify,
             gd_close_notification,
+            gd_push_register,
+            gd_push_unregister,
+            gd_push_take_open,
         ])
         .setup(|app| {
             setup(app.handle())?;

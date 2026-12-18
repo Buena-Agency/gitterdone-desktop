@@ -8,7 +8,7 @@ use objc2_foundation::{NSArray, NSBundle, NSError, NSObject, NSObjectProtocol, N
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent, UNNotification,
     UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
-    UNNotificationSettings, UNNotificationSound, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
+    UNNotificationSettings, UNNotificationSound, UNPushNotificationTrigger, UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use std::ptr::NonNull;
 use std::time::Duration;
@@ -28,14 +28,19 @@ define_class!(
     unsafe impl NSObjectProtocol for Delegate {}
 
     unsafe impl UNUserNotificationCenterDelegate for Delegate {
-        // The page decides when a notification is wanted, so show it even when the app is in front.
+        // One from the page is always wanted. One from Apple is not while the window is in front: the bell
+        // shows it there.
         #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
         fn will_present(
             &self,
             _center: &UNUserNotificationCenter,
-            _notification: &UNNotification,
+            notification: &UNNotification,
             done: &block2::DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
         ) {
+            let in_front = || self.ivars().app.get_webview_window("main").is_some_and(|main| main.is_focused().unwrap_or(false));
+            if from_apple(notification) && in_front() {
+                return done.call((UNNotificationPresentationOptions::empty(),));
+            }
             done.call((UNNotificationPresentationOptions::Banner
                 | UNNotificationPresentationOptions::List
                 | UNNotificationPresentationOptions::Sound,));
@@ -49,18 +54,29 @@ define_class!(
             response: &UNNotificationResponse,
             done: &block2::DynBlock<dyn Fn()>,
         ) {
-            let tag = response.notification().request().identifier().to_string();
+            let notification = response.notification();
+            let request = notification.request();
             let app = &self.ivars().app;
             if let Some(main) = app.get_webview_window("main") {
                 let _ = main.show();
                 let _ = main.unminimize();
                 let _ = main.set_focus();
-                let _ = app.emit_to("main", "gd-notification-click", tag);
+                if !from_apple(&notification) {
+                    let _ = app.emit_to("main", "gd-notification-click", request.identifier().to_string());
+                }
+            }
+            if from_apple(&notification) {
+                crate::push::clicked(app, &request.content().userInfo());
             }
             done.call(());
         }
     }
 );
+
+/// Sent by Gitterdone's server through Apple, not shown by the page.
+fn from_apple(notification: &UNNotification) -> bool {
+    notification.request().trigger().is_some_and(|trigger| trigger.downcast_ref::<UNPushNotificationTrigger>().is_some())
+}
 
 /// None outside an app bundle (`cargo run`), where asking for the center raises an exception.
 fn center() -> Option<Retained<UNUserNotificationCenter>> {

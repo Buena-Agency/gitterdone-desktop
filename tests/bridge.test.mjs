@@ -10,6 +10,9 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
 function harness(source = main, invoke = () => Promise.resolve(), platform = 'Win32', notifications = '') {
   const events = new Map();
   const calls = [];
+  const opened = [];
+  const dispatched = [];
+  const page = { takes: false };
   let chrome = null;
   let mutation;
   class Element {
@@ -37,14 +40,16 @@ function harness(source = main, invoke = () => Promise.resolve(), platform = 'Wi
       event: { listen: (name, callback) => { events.set(name, callback); return Promise.resolve(() => {}); } },
     },
     addEventListener: (name, callback) => events.set(name, callback),
+    location: { assign: url => opened.push(url) },
+    dispatchEvent: event => { dispatched.push(event); return !page.takes; },
   };
   vm.runInNewContext(source, {
     window, document, navigator: { platform, userAgent: 'test' },
     MutationObserver: class { constructor(callback) { mutation = callback; } observe() {} disconnect() {} },
     requestAnimationFrame: callback => callback(),
-    Promise, Error,
+    Promise, Error, CustomEvent: class { constructor(type, init) { Object.assign(this, { type }, init); } },
   });
-  return { calls, window, events, body, document, ready: () => { chrome = {}; mutation(); } };
+  return { opened, dispatched, page, calls, window, events, body, document, ready: () => { chrome = {}; mutation(); } };
 }
 
 test('bridge advertises the version and readiness only once after real UI appears', async () => {
@@ -173,4 +178,37 @@ test('macOS notifications report a refusal and follow System Settings', async ()
   await flush(); await flush();
   assert.equal(errors, 1);
   assert.equal(h.window.Notification.permission, 'denied');
+});
+
+test('only macOS offers Apple push, and asks the shell for the token', async () => {
+  assert.equal(harness().window.gdPush, undefined);
+  const device = { token: 'ab', environment: 'production' };
+  const h = harness(main, name => Promise.resolve(name === 'gd_push_register' ? device : null), 'MacIntel', 'granted');
+  assert.equal(await h.window.gdPush.register(), device);
+  await h.window.gdPush.unregister();
+  assert.ok(h.calls.some(call => call.name === 'gd_push_unregister'));
+  assert.deepEqual(h.opened, []);
+});
+
+test('a clicked push opens its task in the running page, or loads it', async () => {
+  let next = null;
+  const h = harness(main, name => { const to = name === 'gd_push_take_open' ? next : null; if (to) next = null; return Promise.resolve(to); }, 'MacIntel', 'granted');
+  const click = async to => { next = to; h.events.get('gd-push-open')(); await flush(); };
+  await flush();
+  h.page.takes = true;
+  await click({ task: 't1', workspace: '', link: null });
+  assert.equal(h.dispatched[0].type, 'gitterdone:push-open');
+  assert.deepEqual({ ...h.dispatched[0].detail }, { task: 't1', workspace: '' });
+  assert.deepEqual(h.opened, []);
+  await click({ task: null, workspace: null, link: '/schedule' });
+  h.page.takes = false;
+  await click({ task: 't2', workspace: 'w', link: null });
+  assert.deepEqual(h.opened, ['/schedule', '/?task=t2&workspace=w']);
+});
+
+test('a push that started the app is opened when the page loads', async () => {
+  const h = harness(main, name => Promise.resolve(name === 'gd_push_take_open' ? { task: 't1', workspace: 'w', link: null } : null), 'MacIntel', 'granted');
+  await flush();
+  assert.deepEqual(h.opened, ['/?task=t1&workspace=w']);
+  assert.deepEqual(h.dispatched, []);
 });

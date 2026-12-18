@@ -108,6 +108,30 @@
         if (one && typeof one.onclick === "function") one.onclick({ target: one, preventDefault: function () {} });
       })).catch(function () {});
     } catch (_e) { /* the page keeps WKWebView's own */ }
+
+    // Apple push (push.rs), which reaches this Mac while the app is quit. The web app asks
+    // for the token and registers it for the signed-in account, as it does in the iOS app.
+    window.gdPush = {
+      register: function () { return Promise.resolve(invoke("gd_push_register")); },
+      unregister: function () { return Promise.resolve(invoke("gd_push_unregister")); },
+    };
+    // A clicked one: the running page opens the task itself (the event the iOS app uses);
+    // a link, or no page to take it, loads the address. Asked on load too: the click may
+    // have started the app.
+    var openPush = function (running) {
+      Promise.resolve(invoke("gd_push_take_open")).then(function (to) {
+        if (!to) return;
+        if (to.link) return window.location.assign(to.link);
+        var detail = {};
+        var query = [];
+        if (to.task) { detail.task = to.task; query.push("task=" + encodeURIComponent(to.task)); }
+        if (typeof to.workspace === "string") { detail.workspace = to.workspace; query.push("workspace=" + encodeURIComponent(to.workspace)); }
+        var taken = running && !window.dispatchEvent(new CustomEvent("gitterdone:push-open", { detail: detail, cancelable: true }));
+        if (!taken) window.location.assign("/?" + query.join("&"));
+      }).catch(function () {});
+    };
+    openPush(false);
+    try { Promise.resolve(listen("gd-push-open", function () { openPush(true); })).catch(function () {}); } catch (_e) {}
   }
 
   // Detect when the app has rendered its first REAL screen (logged-in app or
