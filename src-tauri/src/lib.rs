@@ -22,6 +22,10 @@ use tauri_plugin_updater::UpdaterExt;
 use tauri::{RunEvent, TitleBarStyle};
 
 mod badge;
+#[cfg(target_os = "macos")]
+mod notify;
+#[cfg(target_os = "macos")]
+mod push;
 mod pending_update;
 mod security;
 use pending_update::PendingUpdate;
@@ -388,6 +392,91 @@ fn gd_set_badge(window: WebviewWindow, count: u32) -> Result<(), String> {
     }
 }
 
+// The page's notifications on macOS (see notify.rs). Elsewhere the webview shows its own and the bridge
+// never calls these.
+#[tauri::command]
+async fn gd_notification_permission(window: WebviewWindow) -> Result<&'static str, String> {
+    authorize(&window, "gd_notification_permission")?;
+    #[cfg(target_os = "macos")]
+    return Ok(notify::permission().await);
+    #[cfg(not(target_os = "macos"))]
+    Err("unsupported".to_string())
+}
+
+#[tauri::command]
+async fn gd_request_notifications(window: WebviewWindow) -> Result<&'static str, String> {
+    authorize(&window, "gd_request_notifications")?;
+    #[cfg(target_os = "macos")]
+    return Ok(notify::request().await);
+    #[cfg(not(target_os = "macos"))]
+    Err("unsupported".to_string())
+}
+
+#[tauri::command]
+async fn gd_notify(window: WebviewWindow, tag: String, title: String, body: String) -> Result<(), String> {
+    authorize(&window, "gd_notify")?;
+    #[cfg(target_os = "macos")]
+    {
+        let (tag, title, body) = security::notification_text(&tag, &title, &body).ok_or("Invalid notification.")?;
+        notify::show(tag, title, body).await
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (tag, title, body);
+        Err("unsupported".to_string())
+    }
+}
+
+#[tauri::command]
+fn gd_close_notification(window: WebviewWindow, tag: String) -> Result<(), String> {
+    authorize(&window, "gd_close_notification")?;
+    #[cfg(target_os = "macos")]
+    notify::close(&tag);
+    #[cfg(not(target_os = "macos"))]
+    let _ = tag;
+    Ok(())
+}
+
+/// Apple's push token for this Mac (see push.rs), asking for permission the first time; null when there is
+/// none. The same answer as the iOS app gives its page.
+#[tauri::command]
+async fn gd_push_register(app: AppHandle, window: WebviewWindow) -> Result<Option<serde_json::Value>, String> {
+    authorize(&window, "gd_push_register")?;
+    #[cfg(target_os = "macos")]
+    {
+        if notify::request().await != "granted" {
+            return Ok(None);
+        }
+        let environment = if cfg!(debug_assertions) { "sandbox" } else { "production" };
+        Ok(push::register(&app).await.map(|token| serde_json::json!({ "token": token, "environment": environment })))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
+}
+
+#[tauri::command]
+fn gd_push_unregister(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    authorize(&window, "gd_push_unregister")?;
+    #[cfg(target_os = "macos")]
+    push::unregister(&app);
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
+    Ok(())
+}
+
+/// What a clicked push opens, once.
+#[tauri::command]
+fn gd_push_take_open(window: WebviewWindow) -> Result<Option<serde_json::Value>, String> {
+    authorize(&window, "gd_push_take_open")?;
+    #[cfg(target_os = "macos")]
+    return Ok(push::take_open().map(|target| serde_json::json!(target)));
+    #[cfg(not(target_os = "macos"))]
+    Ok(None)
+}
+
 #[tauri::command]
 fn gd_open_task(app: AppHandle, window: WebviewWindow, task_id: String) -> Result<(), String> {
     authorize(&window, "gd_open_task")?;
@@ -498,9 +587,18 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .build()?;
 
     // Main window — loads the live app, hidden until the splash is dismissed.
+    #[cfg(target_os = "macos")]
+    let notifications = {
+        push::install();
+        notify::install(app);
+        notify::permission_at_launch()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let notifications = "";
     let main_script = format!(
-        "window.__GD_SHELL_VERSION__={:?};\n{}",
+        "window.__GD_SHELL_VERSION__={:?};\nwindow.__GD_NOTIFICATIONS__={:?};\n{}",
         app.package_info().version.to_string(),
+        notifications,
         include_str!("../scripts/main-bridge.js")
     );
     let nav_app = app.clone();
@@ -646,6 +744,13 @@ pub fn run() {
             gd_move_pill,
             gd_set_anim,
             gd_quit_and_install,
+            gd_notification_permission,
+            gd_request_notifications,
+            gd_notify,
+            gd_close_notification,
+            gd_push_register,
+            gd_push_unregister,
+            gd_push_take_open,
         ])
         .setup(|app| {
             setup(app.handle())?;

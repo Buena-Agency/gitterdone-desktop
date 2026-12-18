@@ -87,6 +87,27 @@ jobs:
           fi
           echo "Using signing identity: $IDENTITY"
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
+          echo "sha1=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*) \([0-9A-F]\{40\}\) "Developer ID Application:.*/\1/p' | sed -n '1p')" >> "$GITHUB_OUTPUT"
+
+      # Notifications through Apple need a Developer ID provisioning profile for pro.gitterdone.desktop
+      # (README, "Mac push notifications"). With one, the build carries it and the push entitlement; a
+      # profile that doesn't fit stops the build, because macOS would refuse to open that app. Without
+      # one, the app is built as before and shows notifications only while it runs.
+      - name: Add the Mac push notification profile
+        if: runner.os == 'macOS'
+        id: push
+        env:
+          PROFILE_B64: ${{ secrets.MACOS_PROVISIONING_PROFILE_BASE64 }}
+          SIGNING_SHA1: ${{ steps.signid.outputs.sha1 }}
+        run: |
+          set -eu
+          if [ -z "$PROFILE_B64" ]; then
+            echo "::warning::No MACOS_PROVISIONING_PROFILE_BASE64 secret: this Mac build won't get notifications while it is quit."
+            exit 0
+          fi
+          printf '%s' "$PROFILE_B64" | openssl base64 -d -A > src-tauri/embedded.provisionprofile
+          node scripts/check-provisioning-profile.mjs src-tauri/embedded.provisionprofile "$SIGNING_SHA1"
+          echo "args=--config src-tauri/tauri.push.conf.json" >> "$GITHUB_OUTPUT"
 
       - name: Build, sign, and (on a tag) publish
         uses: tauri-apps/tauri-action@v0
@@ -108,7 +129,7 @@ jobs:
           APPLE_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         with:
-          args: ${{ matrix.args }} -- --locked
+          args: ${{ matrix.args }} ${{ steps.push.outputs.args }} -- --locked
           # On a version tag, create/publish the release and attach the bundles +
           # updater manifest (latest.json). tauri-action notarizes and staples the
           # .app and .dmg itself, so no separate notarytool step is needed.

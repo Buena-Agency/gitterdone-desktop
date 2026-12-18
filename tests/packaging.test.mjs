@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { profileProblem } from '../scripts/check-provisioning-profile.mjs';
 const read = path => readFile(new URL('../' + path, import.meta.url), 'utf8');
 
 test('Windows has an NSIS installer and macOS keeps app plus DMG', async () => {
@@ -39,4 +41,36 @@ test('PR checks are read-only, do not sign/publish, and execute functional plus 
   assert.match(check, /cargo check --locked/);
   assert.match(check, /cargo clippy --locked -- -D warnings/);
   assert.match(check, /cargo test --locked --lib/);
+});
+
+test('push is asked for only in builds that carry a checked profile', async () => {
+  const keys = async path => [...(await read(path)).matchAll(/<key>([^<]+)<\/key>/g)].map(match => match[1]);
+  const push = JSON.parse(await read('src-tauri/tauri.push.conf.json')).bundle.macOS;
+  assert.equal(push.entitlements, 'Entitlements.push.plist');
+  assert.deepEqual(push.files, { 'embedded.provisionprofile': 'embedded.provisionprofile' });
+  // Everything the ordinary build may do, plus push and the two ids that go with it.
+  assert.deepEqual(await keys('src-tauri/Entitlements.push.plist'), [...await keys('src-tauri/Entitlements.plist'),
+    'com.apple.application-identifier', 'com.apple.developer.team-identifier', 'com.apple.developer.aps-environment']);
+  const { identifier } = JSON.parse(await read('src-tauri/tauri.conf.json'));
+  assert.match(await read('src-tauri/Entitlements.push.plist'), new RegExp(`<string>87P39MB3U6\\.${identifier}</string>`));
+  const build = await read('.github/workflows/build.yml');
+  assert.ok(build.indexOf('check-provisioning-profile.mjs') < build.indexOf('tauri.push.conf.json'));
+});
+
+test('a profile that would stop the app from opening is refused', () => {
+  const certificate = Buffer.from('synthetic certificate');
+  const sha1 = createHash('sha1').update(certificate).digest('hex');
+  const profile = (over = {}) => {
+    const v = { app: '87P39MB3U6.pro.gitterdone.desktop', aps: 'production', all: '<true/>', expires: '2044-01-01T00:00:00Z', ...over };
+    return `<key>DeveloperCertificates</key> <array> <data>${certificate.toString('base64')}</data> </array>
+      <key>com.apple.application-identifier</key> <string>${v.app}</string>
+      <key>com.apple.developer.aps-environment</key> <string>${v.aps}</string>
+      <key>ExpirationDate</key> <date>${v.expires}</date> <key>ProvisionsAllDevices</key> ${v.all}`;
+  };
+  assert.equal(profileProblem(profile(), sha1), null);
+  assert.match(profileProblem(profile({ app: '87P39MB3U6.org.gitterdone.app' }), sha1), /not 87P39MB3U6/);
+  assert.match(profileProblem(profile({ aps: 'development' }), sha1), /push/);
+  assert.match(profileProblem(profile({ all: '<false/>' }), sha1), /Developer ID/);
+  assert.match(profileProblem(profile({ expires: '2020-01-01T00:00:00Z' }), sha1), /expired/);
+  assert.match(profileProblem(profile(), 'f'.repeat(40)), /certificate/);
 });

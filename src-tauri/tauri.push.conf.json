@@ -1,0 +1,8 @@
+{
+  "bundle": {
+    "macOS": {
+      "entitlements": "Entitlements.push.plist",
+      "files": { "embedded.provisionprofile": "embedded.provisionprofile" }
+    }
+  }
+}

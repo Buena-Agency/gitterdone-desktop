@@ -49,6 +49,91 @@
     if (/^Win/.test(navigator.platform)) window.gdCanRecord = true;
   } catch (_e) { /* ignore */ }
 
+  // ---- Notifications (macOS) ------------------------------------------------
+  // WKWebView's own Notification refuses its permission request, so the page gets one
+  // that shows macOS notifications through the shell. It covers what the web app uses:
+  // permission, requestPermission(), title, body, tag, close(), onclick and onerror.
+  // Set by the shell on macOS only: the permission as it was at launch.
+  var permission = window.__GD_NOTIFICATIONS__;
+  if (permission === "granted" || permission === "denied" || permission === "default") {
+    var shown = {}; // tag -> the page's notification, for its click
+    var tags = 0;
+    var seen = function (next) {
+      if (next === "granted" || next === "denied" || next === "default") permission = next;
+      return permission;
+    };
+    var GDNotification = function (title, options) {
+      if (!(this instanceof GDNotification)) throw new TypeError("Use new Notification()");
+      var self = this;
+      options = options || {};
+      self.title = String(title);
+      self.body = options.body == null ? "" : String(options.body);
+      self.tag = options.tag ? String(options.tag) : "gd-" + Date.now() + "-" + (++tags);
+      self.onclick = self.onerror = self.onclose = self.onshow = null;
+      shown[self.tag] = self;
+      Promise.resolve().then(function () {
+        if (permission !== "granted") throw new Error("Notifications are off");
+        return invoke("gd_notify", { tag: self.tag, title: self.title, body: self.body });
+      }).then(function () {
+        if (typeof self.onshow === "function") self.onshow({ target: self });
+      }).catch(function () {
+        if (shown[self.tag] === self) delete shown[self.tag];
+        if (typeof self.onerror === "function") self.onerror({ target: self });
+      });
+    };
+    GDNotification.prototype.close = function () {
+      if (shown[this.tag] !== this) return; // closed already, or replaced by a newer one
+      delete shown[this.tag];
+      send("gd_close_notification", { tag: this.tag });
+      if (typeof this.onclose === "function") this.onclose({ target: this });
+    };
+    GDNotification.requestPermission = function (callback) {
+      return Promise.resolve(invoke("gd_request_notifications")).then(seen).then(function (p) {
+        if (typeof callback === "function") callback(p);
+        return p;
+      });
+    };
+    Object.defineProperty(GDNotification, "permission", { get: function () { return permission; } });
+    try {
+      Object.defineProperty(window, "Notification", { value: GDNotification, configurable: true, writable: true });
+      // Turned on or off in System Settings, or since launch when the page reloads.
+      var recheck = function () {
+        Promise.resolve(invoke("gd_notification_permission")).then(seen).catch(function () {});
+      };
+      recheck();
+      window.addEventListener("focus", recheck);
+      // The shell has already brought the window forward.
+      Promise.resolve(listen("gd-notification-click", function (event) {
+        var one = shown[event && event.payload];
+        if (one && typeof one.onclick === "function") one.onclick({ target: one, preventDefault: function () {} });
+      })).catch(function () {});
+    } catch (_e) { /* the page keeps WKWebView's own */ }
+
+    // Apple push (push.rs), which reaches this Mac while the app is quit. The web app asks
+    // for the token and registers it for the signed-in account, as it does in the iOS app.
+    window.gdPush = {
+      register: function () { return Promise.resolve(invoke("gd_push_register")); },
+      unregister: function () { return Promise.resolve(invoke("gd_push_unregister")); },
+    };
+    // A clicked one: the running page opens the task itself (the event the iOS app uses);
+    // a link, or no page to take it, loads the address. Asked on load too: the click may
+    // have started the app.
+    var openPush = function (running) {
+      Promise.resolve(invoke("gd_push_take_open")).then(function (to) {
+        if (!to) return;
+        if (to.link) return window.location.assign(to.link);
+        var detail = {};
+        var query = [];
+        if (to.task) { detail.task = to.task; query.push("task=" + encodeURIComponent(to.task)); }
+        if (typeof to.workspace === "string") { detail.workspace = to.workspace; query.push("workspace=" + encodeURIComponent(to.workspace)); }
+        var taken = running && !window.dispatchEvent(new CustomEvent("gitterdone:push-open", { detail: detail, cancelable: true }));
+        if (!taken) window.location.assign("/?" + query.join("&"));
+      }).catch(function () {});
+    };
+    openPush(false);
+    try { Promise.resolve(listen("gd-push-open", function () { openPush(true); })).catch(function () {}); } catch (_e) {}
+  }
+
   // Detect when the app has rendered its first REAL screen (logged-in app or
   // login page — not the bare "Loading…" splash) and tell the shell to drop the
   // branded splash exactly then. Mirrors the Electron preload's MutationObserver
