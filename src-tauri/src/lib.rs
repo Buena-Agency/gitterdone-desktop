@@ -59,6 +59,8 @@ struct AppState {
     last_tick: Mutex<Instant>,
     /// The OS-wide "Create task" shortcuts now registered, one per slot the person can fill.
     quick_shortcuts: Mutex<[Option<Shortcut>; security::QUICK_TASK_SLOTS]>,
+    /// Number of the latest quick-task request; an older request that loses the race is dropped.
+    quick_seq: std::sync::atomic::AtomicU64,
 }
 
 impl AppState {
@@ -72,6 +74,7 @@ impl AppState {
             main_loaded: AtomicBool::new(false),
             last_tick: Mutex::new(Instant::now()),
             quick_shortcuts: Mutex::new(Default::default()),
+            quick_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -340,7 +343,7 @@ fn is_quick_task_shortcut(app: &AppHandle, shortcut: &Shortcut) -> bool {
 /// Make the registered quick-task shortcuts equal to `wanted` (slot by slot; "" or an unusable
 /// value leaves a slot empty). A slot whose new keys the OS refuses (another app owns them)
 /// keeps what it had, and the refusal is logged.
-fn set_quick_task_shortcuts(app: &AppHandle, wanted: &[String]) {
+fn set_quick_task_shortcuts(app: &AppHandle, wanted: &[String], seq: u64) {
     log_line(app, &format!("[quick-task] shell asked for {} shortcut(s)", wanted.len()));
     let pill: Option<Shortcut> = PILL_SHORTCUT.parse().ok();
     let mut want: [Option<Shortcut>; security::QUICK_TASK_SLOTS] = Default::default();
@@ -357,6 +360,10 @@ fn set_quick_task_shortcuts(app: &AppHandle, wanted: &[String]) {
     let gs = app.global_shortcut();
     let state = app.state::<AppState>();
     let mut current = state.quick_shortcuts.lock().unwrap();
+    // Calls run on their own threads and can reach this lock out of order; only the newest applies.
+    if state.quick_seq.load(std::sync::atomic::Ordering::SeqCst) != seq {
+        return;
+    }
     let mut next: [Option<Shortcut>; security::QUICK_TASK_SLOTS] = Default::default();
     for slot in 0..security::QUICK_TASK_SLOTS {
         if let Some(s) = want[slot] {
@@ -468,7 +475,8 @@ fn gd_set_quick_task_shortcuts(app: AppHandle, window: WebviewWindow, accelerato
         return Err("Too many shortcuts.".to_string());
     }
     // Registering talks to the OS; keep it off the webview's IPC thread.
-    std::thread::spawn(move || set_quick_task_shortcuts(&app, &accelerators));
+    let seq = app.state::<AppState>().quick_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    std::thread::spawn(move || set_quick_task_shortcuts(&app, &accelerators, seq));
     Ok(())
 }
 
@@ -709,12 +717,17 @@ pub fn run() {
             if event.state == ShortcutState::Pressed {
                 // First use can create a webview. Do not block the native event
                 // callback while Windows waits for that window to be created.
+                // The lookup takes the quick-task lock, which is held while registering with the OS,
+                // so it also stays off this callback.
                 let app = app.clone();
-                if is_quick_task_shortcut(&app, shortcut) {
-                    std::thread::spawn(move || show_quick_task(&app));
-                } else {
-                    std::thread::spawn(move || toggle_pill(&app));
-                }
+                let shortcut = *shortcut;
+                std::thread::spawn(move || {
+                    if is_quick_task_shortcut(&app, &shortcut) {
+                        show_quick_task(&app);
+                    } else {
+                        toggle_pill(&app);
+                    }
+                });
             }
         })
         .build();
