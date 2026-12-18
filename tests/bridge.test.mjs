@@ -7,7 +7,7 @@ const main = await readFile(new URL('../src-tauri/scripts/main-bridge.js', impor
 const pill = await readFile(new URL('../src-tauri/scripts/pill-bridge.js', import.meta.url), 'utf8');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(source = main, invoke = () => Promise.resolve(), platform = 'Win32') {
+function harness(source = main, invoke = () => Promise.resolve(), platform = 'Win32', notifications = '') {
   const events = new Map();
   const calls = [];
   let chrome = null;
@@ -31,6 +31,7 @@ function harness(source = main, invoke = () => Promise.resolve(), platform = 'Wi
   };
   const window = {
     __GD_SHELL_VERSION__: '1.2.3',
+    __GD_NOTIFICATIONS__: notifications,
     __TAURI__: {
       core: { invoke: (name, args) => { calls.push({ name, args }); return invoke(name, args); } },
       event: { listen: (name, callback) => { events.set(name, callback); return Promise.resolve(() => {}); } },
@@ -137,4 +138,39 @@ test('unread badge sends only changes, as a bounded whole number', async () => {
   h.window.gdSetBadge(-2); h.window.gdSetBadge(NaN); h.window.gdSetBadge(1e9); h.window.gdSetBadge(2.7);
   await flush();
   assert.deepEqual(h.calls.filter(call => call.name === 'gd_set_badge').map(call => call.args.count), [3, 4, 0, 9999, 2]);
+});
+
+test('only macOS replaces the page notifications', () => {
+  assert.equal(harness().window.Notification, undefined);
+  assert.equal(typeof harness(main, undefined, 'MacIntel', 'default').window.Notification, 'function');
+});
+
+test('macOS notifications ask, show, click and close through the shell', async () => {
+  const answers = { gd_request_notifications: 'granted', gd_notification_permission: 'default' };
+  const h = harness(main, name => Promise.resolve(answers[name]), 'MacIntel', 'default');
+  const { Notification } = h.window;
+  await flush();
+  assert.equal(Notification.permission, 'default');
+  assert.equal(await Notification.requestPermission(), 'granted');
+  assert.equal(Notification.permission, 'granted');
+
+  const n = new Notification('News', { body: 'Hello', tag: 'id-1' });
+  let clicks = 0;
+  n.onclick = event => { event.preventDefault(); clicks += 1; n.close(); };
+  await flush();
+  const shown = h.calls.find(call => call.name === 'gd_notify').args;
+  assert.deepEqual([shown.tag, shown.title, shown.body], ['id-1', 'News', 'Hello']);
+  const click = tag => h.events.get('gd-notification-click')({ payload: tag });
+  click('another'); assert.equal(clicks, 0);
+  click('id-1'); click('id-1'); assert.equal(clicks, 1);
+  assert.equal(h.calls.filter(call => call.name === 'gd_close_notification').length, 1);
+});
+
+test('macOS notifications report a refusal and follow System Settings', async () => {
+  const h = harness(main, name => name === 'gd_notify' ? Promise.reject(new Error('no')) : Promise.resolve('denied'), 'MacIntel', 'granted');
+  const n = new h.window.Notification('News');
+  let errors = 0; n.onerror = () => { errors += 1; };
+  await flush(); await flush();
+  assert.equal(errors, 1);
+  assert.equal(h.window.Notification.permission, 'denied');
 });

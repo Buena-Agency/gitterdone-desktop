@@ -47,6 +47,7 @@ pub fn command_allowed(label: &str, url: &Url, command: &str) -> bool {
         "main" => matches!(
             command,
             "gd_focus_started" | "gd_app_ready" | "gd_log" | "gd_set_badge" | "gd_quit_and_install"
+                | "gd_notification_permission" | "gd_request_notifications" | "gd_notify" | "gd_close_notification"
         ),
         "pill" if matches!(url.path(), "/pill" | "/pill/") => matches!(
             command,
@@ -81,6 +82,18 @@ pub fn bounded_log_message(message: &str) -> String {
         .take(2048)
         .map(|character| if character.is_control() { ' ' } else { character })
         .collect()
+}
+
+/// A notification's words from the page: (tag, title, body), shortened; None without a usable tag.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn notification_text(tag: &str, title: &str, body: &str) -> Option<(String, String, String)> {
+    if tag.is_empty() || tag.len() > 200 || tag.chars().any(char::is_control) {
+        return None;
+    }
+    let cut = |text: &str, max: usize| -> String {
+        text.chars().filter(|c| *c == '\n' || !c.is_control()).take(max).collect()
+    };
+    Some((tag.to_owned(), cut(title, 200), cut(body, 1000)))
 }
 
 #[cfg(test)]
@@ -146,7 +159,8 @@ mod tests {
     fn commands_are_bound_to_the_native_caller_and_pill_path() {
         let main = url("https://app.gitterdone.org/");
         let pill = url("https://app.gitterdone.org/pill?compact=true");
-        let main_commands = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_quit_and_install"];
+        let main_commands = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_quit_and_install",
+            "gd_notification_permission", "gd_request_notifications", "gd_notify", "gd_close_notification"];
         let pill_commands = ["gd_open_task", "gd_resize_pill", "gd_move_pill", "gd_set_anim", "gd_log"];
         for command in main_commands.iter().chain(pill_commands.iter()) {
             assert_eq!(command_allowed("main", &main, command), main_commands.contains(command));
@@ -168,6 +182,16 @@ mod tests {
         for value in ["", "abc", "../../task", "id&admin=true", "12345678-1234-1234-abcd-123456789abg", "https://evil.test/"] {
             assert!(task_url(value).is_err(), "{value}");
         }
+    }
+
+    #[test]
+    fn notifications_need_a_tag_and_are_bounded() {
+        assert!(notification_text("", "a", "b").is_none());
+        assert!(notification_text(&"t".repeat(201), "a", "b").is_none());
+        assert!(notification_text("a\0b", "a", "b").is_none());
+        let (tag, title, body) = notification_text("id", &"🦀".repeat(300), &format!("a\0\nb{}", "c".repeat(2000))).unwrap();
+        assert_eq!((tag.as_str(), title.chars().count(), body.chars().count()), ("id", 200, 1000));
+        assert!(body.starts_with("a\nb"));
     }
 
     #[test]
