@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gd-notify"
+description = "Enables the gd_notify command without any pre-configured scope."
+commands.allow = ["gd_notify"]
+
+[[permission]]
+identifier = "deny-gd-notify"
+description = "Denies the gd_notify command without any pre-configured scope."
+commands.deny = ["gd_notify"]

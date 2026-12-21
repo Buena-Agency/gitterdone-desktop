@@ -25,6 +25,8 @@ mod badge;
 #[cfg(target_os = "macos")]
 mod notify;
 #[cfg(target_os = "macos")]
+mod passkeys;
+#[cfg(target_os = "macos")]
 mod push;
 mod pending_update;
 mod security;
@@ -595,10 +597,15 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     };
     #[cfg(not(target_os = "macos"))]
     let notifications = "";
+    #[cfg(target_os = "macos")]
+    let passkeys = passkeys::available();
+    #[cfg(not(target_os = "macos"))]
+    let passkeys = false;
     let main_script = format!(
-        "window.__GD_SHELL_VERSION__={:?};\nwindow.__GD_NOTIFICATIONS__={:?};\n{}",
+        "window.__GD_SHELL_VERSION__={:?};\nwindow.__GD_NOTIFICATIONS__={:?};\nwindow.__GD_PASSKEYS__={};\n{}",
         app.package_info().version.to_string(),
         notifications,
+        passkeys,
         include_str!("../scripts/main-bridge.js")
     );
     let nav_app = app.clone();

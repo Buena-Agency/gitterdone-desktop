@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gd-push-register"
+description = "Enables the gd_push_register command without any pre-configured scope."
+commands.allow = ["gd_push_register"]
+
+[[permission]]
+identifier = "deny-gd-push-register"
+description = "Denies the gd_push_register command without any pre-configured scope."
+commands.deny = ["gd_push_register"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gd-set-badge"
+description = "Enables the gd_set_badge command without any pre-configured scope."
+commands.allow = ["gd_set_badge"]
+
+[[permission]]
+identifier = "deny-gd-set-badge"
+description = "Denies the gd_set_badge command without any pre-configured scope."
+commands.deny = ["gd_set_badge"]

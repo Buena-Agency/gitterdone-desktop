@@ -12,5 +12,5 @@ src-tauri/gen/schemas/
 *.key.pub
 *.p12
 
-# Put there by the release workflow (README, "Mac push notifications")
+# Put there by the release workflow (README, "Mac push notifications and passkeys")
 *.provisionprofile

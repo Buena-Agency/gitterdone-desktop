@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-gd-resize-pill"
+description = "Enables the gd_resize_pill command without any pre-configured scope."
+commands.allow = ["gd_resize_pill"]
+
+[[permission]]
+identifier = "deny-gd-resize-pill"
+description = "Denies the gd_resize_pill command without any pre-configured scope."
+commands.deny = ["gd_resize_pill"]

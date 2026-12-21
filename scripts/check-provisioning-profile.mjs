@@ -12,6 +12,7 @@ export function profileProblem(plist, certificateSha1, now = new Date()) {
   const app = value('com.apple.application-identifier');
   if (app !== '87P39MB3U6.pro.gitterdone.desktop') return `it is for ${app ?? 'no Mac app'}, not 87P39MB3U6.pro.gitterdone.desktop`;
   if (value('com.apple.developer.aps-environment') !== 'production') return 'it has no production push notifications: turn them on for the App ID, then make the profile again';
+  if (!plist.includes('<key>com.apple.developer.associated-domains</key>')) return 'it has no associated domains, which passkeys need: turn them on for the App ID, then make the profile again';
   if (value('ProvisionsAllDevices') !== 'true') return 'it is not a Developer ID profile';
   if (!(new Date(value('ExpirationDate')) > now)) return 'it has expired';
   const certificates = plist.match(/<key>DeveloperCertificates<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1] ?? '';
@@ -27,5 +28,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const plist = execFileSync('security', ['cms', '-D', '-i', file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   const problem = profileProblem(plist, sha1);
   if (problem) { console.error(`::error::The Mac provisioning profile can't be used: ${problem}.`); process.exit(1); }
-  console.log('The provisioning profile covers the Mac app, push notifications and the signing certificate.');
+  console.log('The provisioning profile covers the Mac app, push notifications, passkeys and the signing certificate.');
 }
