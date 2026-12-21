@@ -69,14 +69,14 @@ update installation and platform interaction still require separate validation.
 Gitterdone sends to Macs through Apple, so notifications arrive while the app is quit,
 and signs in with the site's passkeys (Touch ID). Both need a Developer ID provisioning profile in the app. Set up once, in the Apple Developer account (team 87P39MB3U6):
 
-1. Identifiers: the App ID `pro.gitterdone.desktop`, with Push Notifications and Associated Domains on.
+1. Identifiers: the App ID `org.gitterdone.desktop`, with Push Notifications and Associated Domains on.
 2. Profiles: a **Developer ID** profile for that App ID and the certificate that signs the app.
 3. This repository's secret `MACOS_PROVISIONING_PROFILE_BASE64`: that file, base64-encoded.
 
 The release workflow checks the profile (`scripts/check-provisioning-profile.mjs`) and stops if macOS would
 refuse to open an app signed with it. Without the secret it builds an app that shows notifications only
 while it runs and has no passkeys. Passkeys also need the site's `/.well-known/apple-app-site-association`
-to list `87P39MB3U6.pro.gitterdone.desktop` under `webcredentials` (Buena-Agency/Gitterdone), and macOS 13.3 or later. Before tagging a release that changes signing, run the workflow by hand and open the app
+to list `87P39MB3U6.org.gitterdone.desktop` under `webcredentials` (Buena-Agency/Gitterdone), and macOS 13.3 or later. Before tagging a release that changes signing, run the workflow by hand and open the app
 it builds. Renew the profile before it expires, or when the certificate changes.
 
 ## How it works

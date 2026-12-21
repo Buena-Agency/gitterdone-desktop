@@ -89,7 +89,7 @@ jobs:
           echo "identity=$IDENTITY" >> "$GITHUB_OUTPUT"
           echo "sha1=$(security find-identity -v -p codesigning "$KEYCHAIN" | sed -n 's/.*) \([0-9A-F]\{40\}\) "Developer ID Application:.*/\1/p' | sed -n '1p')" >> "$GITHUB_OUTPUT"
 
-      # Notifications through Apple and passkeys (Touch ID) need a Developer ID provisioning profile for pro.gitterdone.desktop
+      # Notifications through Apple and passkeys (Touch ID) need a Developer ID provisioning profile for org.gitterdone.desktop
       # (README, "Mac push notifications and passkeys"). With one, the build carries it and both entitlements; a
       # profile that doesn't fit stops the build, because macOS would refuse to open that app. Without
       # one, the app is built as before: notifications only while it runs, and no passkeys.

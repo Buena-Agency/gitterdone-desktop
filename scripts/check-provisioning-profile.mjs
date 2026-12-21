@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 export function profileProblem(plist, certificateSha1, now = new Date()) {
   const value = (key) => plist.match(new RegExp(`<key>${key.replaceAll('.', '\\.')}</key>\\s*(?:<(?:string|date)>([^<]*)</(?:string|date)>|<(true)/>)`))?.slice(1).find(Boolean);
   const app = value('com.apple.application-identifier');
-  if (app !== '87P39MB3U6.pro.gitterdone.desktop') return `it is for ${app ?? 'no Mac app'}, not 87P39MB3U6.pro.gitterdone.desktop`;
+  if (app !== '87P39MB3U6.org.gitterdone.desktop') return `it is for ${app ?? 'no Mac app'}, not 87P39MB3U6.org.gitterdone.desktop`;
   if (value('com.apple.developer.aps-environment') !== 'production') return 'it has no production push notifications: turn them on for the App ID, then make the profile again';
   if (!plist.includes('<key>com.apple.developer.associated-domains</key>')) return 'it has no associated domains, which passkeys need: turn them on for the App ID, then make the profile again';
   if (value('ProvisionsAllDevices') !== 'true') return 'it is not a Developer ID profile';
