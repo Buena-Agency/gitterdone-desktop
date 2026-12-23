@@ -104,6 +104,10 @@ signature verification; `latest.json` itself is a manifest, not a signed documen
   app installs in place, but WKWebView/WebView2 storage lives in a different location
   than Electron's Chromium storage — expect a **one-time logout** after migrating.
 - From the first Tauri release onward, auto-update works normally (Tauri → Tauri).
+- **Mac app id, after 1.0.23.** The Mac app becomes `org.gitterdone.desktop` (`tauri.macos.conf.json`), named
+  like the iPhone app. The updater replaces the app in place whatever its id, but macOS keeps the web view's
+  storage and permissions per id: expect one more sign-in, and the microphone prompt again. Windows keeps
+  `pro.gitterdone.desktop`, so nobody is signed out there.
 
 ## Required CI secrets
 
