@@ -143,6 +143,20 @@ test('fire-and-forget main and pill calls contain native ACL rejection', async (
   ]);
 });
 
+test('quick task shortcuts go to the shell as a bounded list; the one-shortcut form fills the first slot', async () => {
+  const h = harness();
+  h.window.gdSetQuickTaskShortcuts(['Alt+N', 'CommandOrControl+Shift+Space', 'Alt+Q']);
+  h.window.gdSetQuickTaskShortcuts('nope');
+  h.window.gdSetQuickTaskShortcuts(['Alt+N', 5]);
+  h.window.gdSetQuickTaskShortcut('Alt+M');
+  h.window.gdSetQuickTaskShortcut('');
+  await flush();
+  assert.deepEqual(h.calls.filter(call => call.name === 'gd_set_quick_task_shortcuts').map(call => [...call.args.accelerators]), [
+    ['Alt+N', 'CommandOrControl+Shift+Space'], [], ['Alt+N', ''], ['Alt+M'], [''],
+  ]);
+  assert.equal(harness(pill).window.gdSetQuickTaskShortcuts, undefined);
+});
+
 test('unread badge sends only changes, as a bounded whole number', async () => {
   const h = harness();
   h.window.gdSetBadge(3); h.window.gdSetBadge(3); h.window.gdSetBadge('4');

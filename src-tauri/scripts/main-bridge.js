@@ -41,6 +41,18 @@
       lastBadge = n;
       send("gd_set_badge", { count: n });
     };
+    // The OS-wide "Create task" shortcuts, replaced as a whole ("" = a slot left empty). The web
+    // app calls this at start-up and on every change; the shell opens /quick-task when one is
+    // pressed. gdSetQuickTaskShortcut is the one-shortcut form older web builds call.
+    window.gdSetQuickTaskShortcuts = function (accelerators) {
+      var list = Array.isArray(accelerators) ? accelerators.slice(0, 2) : [];
+      send("gd_set_quick_task_shortcuts", {
+        accelerators: list.map(function (a) { return typeof a === "string" ? a.slice(0, 64) : ""; }),
+      });
+    };
+    window.gdSetQuickTaskShortcut = function (accelerator) {
+      window.gdSetQuickTaskShortcuts([accelerator]);
+    };
     // The shell's own version, so the web app's build badge can show it.
     window.gdVersion = GD_VERSION;
     // The web app offers "Record my screen" in the shell only when this is true.
