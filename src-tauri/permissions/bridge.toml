@@ -1,7 +1,7 @@
 [[permission]]
 identifier = "allow-main-bridge"
 description = "Main-window application bridge; native origin and caller-label guards also apply."
-commands.allow = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_quit_and_install", "gd_notification_permission", "gd_request_notifications", "gd_notify", "gd_close_notification", "gd_push_register", "gd_push_unregister", "gd_push_take_open"]
+commands.allow = ["gd_focus_started", "gd_app_ready", "gd_log", "gd_set_badge", "gd_set_quick_task_shortcuts", "gd_quit_and_install", "gd_notification_permission", "gd_request_notifications", "gd_notify", "gd_close_notification", "gd_push_register", "gd_push_unregister", "gd_push_take_open"]
 
 [[permission]]
 identifier = "allow-pill-bridge"

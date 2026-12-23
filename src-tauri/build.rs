@@ -6,6 +6,7 @@ fn main() {
         "gd_app_ready",
         "gd_log",
         "gd_set_badge",
+        "gd_set_quick_task_shortcuts",
         "gd_open_task",
         "gd_resize_pill",
         "gd_move_pill",

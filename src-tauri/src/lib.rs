@@ -14,7 +14,7 @@ use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, Url,
     WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::UpdaterExt;
 
@@ -35,6 +35,8 @@ const PILL_W: f64 = 400.0;
 const PILL_H: f64 = 56.0;
 const PILL_SLIDE: f64 = 18.0;
 const MIN_SPLASH_MS: u64 = 2000;
+/// The Focus pill's own global shortcut; a quick-task shortcut may not take it.
+const PILL_SHORTCUT: &str = "CommandOrControl+Shift+F";
 
 /// The live web app. The optional override must still pass the packaged origin
 /// allowlist; it cannot grant native access to another deployment.
@@ -59,6 +61,10 @@ struct AppState {
     main_loaded: AtomicBool,
     /// Heartbeat for the sleep/wake detector.
     last_tick: Mutex<Instant>,
+    /// The OS-wide "Create task" shortcuts now registered, one per slot the person can fill.
+    quick_shortcuts: Mutex<[Option<Shortcut>; security::QUICK_TASK_SLOTS]>,
+    /// Number of the latest quick-task request; an older request that loses the race is dropped.
+    quick_seq: std::sync::atomic::AtomicU64,
 }
 
 impl AppState {
@@ -71,6 +77,8 @@ impl AppState {
             splash_shown_at: Mutex::new(Instant::now()),
             main_loaded: AtomicBool::new(false),
             last_tick: Mutex::new(Instant::now()),
+            quick_shortcuts: Mutex::new(Default::default()),
+            quick_seq: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -309,6 +317,77 @@ fn toggle_pill(app: &AppHandle) {
     }
 }
 
+// ---- Quick task (OS-wide "Create task") ---------------------------------------
+// The web app owns the setting; the shell only registers the keys. A press brings the main
+// window forward and asks the web app to open its full create-task form (the one the "n"
+// shortcut opens). See docs/desktop-quick-task.md in the Gitterdone repo.
+
+/// A quick-task shortcut was pressed: bring the main window forward and tell the web app to open
+/// its full create-task form (page.tsx listens for "gd-new-task").
+fn show_quick_task(app: &AppHandle) {
+    if let Some(m) = app.get_webview_window("main") {
+        let _ = m.unminimize();
+        let _ = m.show();
+        let _ = m.set_focus();
+        let _ = m.eval("window.dispatchEvent(new CustomEvent('gd-new-task', { detail: { title: '' } }));");
+    }
+}
+
+/// Is `shortcut` one of the registered quick-task shortcuts?
+fn is_quick_task_shortcut(app: &AppHandle, shortcut: &Shortcut) -> bool {
+    app.state::<AppState>()
+        .quick_shortcuts
+        .lock()
+        .unwrap()
+        .iter()
+        .flatten()
+        .any(|s| s == shortcut)
+}
+
+/// Make the registered quick-task shortcuts equal to `wanted` (slot by slot; "" or an unusable
+/// value leaves a slot empty). A slot whose new keys the OS refuses (another app owns them)
+/// keeps what it had, and the refusal is logged.
+fn set_quick_task_shortcuts(app: &AppHandle, wanted: &[String], seq: u64) {
+    log_line(app, &format!("[quick-task] shell asked for {} shortcut(s)", wanted.len()));
+    let pill: Option<Shortcut> = PILL_SHORTCUT.parse().ok();
+    let mut want: [Option<Shortcut>; security::QUICK_TASK_SLOTS] = Default::default();
+    for (slot, value) in wanted.iter().take(security::QUICK_TASK_SLOTS).enumerate() {
+        if value.is_empty() {
+            continue;
+        }
+        let parsed = security::quick_task_accelerator(value).and_then(|a| a.parse::<Shortcut>().ok());
+        match parsed {
+            Some(s) if Some(s) != pill && !want.contains(&Some(s)) => want[slot] = Some(s),
+            _ => log_line(app, "[quick-task] shortcut ignored: not usable or already taken here"),
+        }
+    }
+    let gs = app.global_shortcut();
+    let state = app.state::<AppState>();
+    let mut current = state.quick_shortcuts.lock().unwrap();
+    // Calls run on their own threads and can reach this lock out of order; only the newest applies.
+    if state.quick_seq.load(std::sync::atomic::Ordering::SeqCst) != seq {
+        return;
+    }
+    let mut next: [Option<Shortcut>; security::QUICK_TASK_SLOTS] = Default::default();
+    for slot in 0..security::QUICK_TASK_SLOTS {
+        if let Some(s) = want[slot] {
+            if current.contains(&Some(s)) || gs.register(s).is_ok() {
+                next[slot] = Some(s);
+            } else {
+                log_line(app, "[quick-task] the OS refused a shortcut; keeping the previous one");
+                next[slot] = current[slot];
+            }
+        }
+    }
+    for old in current.iter().flatten() {
+        if !next.contains(&Some(*old)) {
+            let _ = gs.unregister(*old);
+        }
+    }
+    *current = next;
+    log_line(app, &format!("[quick-task] registered {} shortcut(s)", current.iter().flatten().count()));
+}
+
 // ---- Auto-update -------------------------------------------------------------
 fn check_for_update(app: &AppHandle) {
     let updater = match app.updater_builder().timeout(Duration::from_secs(60)).build() {
@@ -475,6 +554,19 @@ fn gd_push_take_open(window: WebviewWindow) -> Result<Option<serde_json::Value>,
     return Ok(push::take_open().map(|target| serde_json::json!(target)));
     #[cfg(not(target_os = "macos"))]
     Ok(None)
+}
+
+// The OS-wide "Create task" shortcuts, replaced as a whole each time ("" leaves a slot empty).
+#[tauri::command]
+fn gd_set_quick_task_shortcuts(app: AppHandle, window: WebviewWindow, accelerators: Vec<String>) -> Result<(), String> {
+    authorize(&window, "gd_set_quick_task_shortcuts")?;
+    if accelerators.len() > security::QUICK_TASK_SLOTS {
+        return Err("Too many shortcuts.".to_string());
+    }
+    // Registering talks to the OS; keep it off the webview's IPC thread.
+    let seq = app.state::<AppState>().quick_seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+    std::thread::spawn(move || set_quick_task_shortcuts(&app, &accelerators, seq));
+    Ok(())
 }
 
 #[tauri::command]
@@ -719,12 +811,21 @@ pub fn run() {
     let global_shortcut = tauri_plugin_global_shortcut::Builder::new()
         .with_shortcuts(["CommandOrControl+Shift+F"])
         .expect("valid focus-pill shortcut")
-        .with_handler(|app, _shortcut, event| {
+        .with_handler(|app, shortcut, event| {
             if event.state == ShortcutState::Pressed {
                 // First use can create a webview. Do not block the native event
                 // callback while Windows waits for that window to be created.
+                // The lookup takes the quick-task lock, which is held while registering with the OS,
+                // so it also stays off this callback.
                 let app = app.clone();
-                std::thread::spawn(move || toggle_pill(&app));
+                let shortcut = *shortcut;
+                std::thread::spawn(move || {
+                    if is_quick_task_shortcut(&app, &shortcut) {
+                        show_quick_task(&app);
+                    } else {
+                        toggle_pill(&app);
+                    }
+                });
             }
         })
         .build();
@@ -739,6 +840,7 @@ pub fn run() {
             gd_app_ready,
             gd_log,
             gd_set_badge,
+            gd_set_quick_task_shortcuts,
             gd_open_task,
             gd_resize_pill,
             gd_move_pill,
