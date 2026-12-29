@@ -64,6 +64,12 @@ test('bridge advertises the version and readiness only once after real UI appear
   await flush();
 });
 
+test('passkeys are advertised only when the shell says this build can use them', () => {
+  assert.equal(harness(main, undefined, 'MacIntel').window.gdPasskeys, undefined);
+  assert.equal(harness('window.__GD_PASSKEYS__=false;' + main, undefined, 'MacIntel').window.gdPasskeys, undefined);
+  assert.equal(harness('window.__GD_PASSKEYS__=true;' + main, undefined, 'MacIntel').window.gdPasskeys, true);
+});
+
 test('screen recording is advertised on Windows only', () => {
   assert.equal(harness().window.gdCanRecord, true);
   for (const platform of ['MacIntel', 'Linux x86_64', '']) {

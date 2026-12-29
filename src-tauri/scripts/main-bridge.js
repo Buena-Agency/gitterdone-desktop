@@ -59,6 +59,8 @@
     // Windows only (WebView2 brings its own screen picker). macOS stays unset
     // until getDisplayMedia has been proven in a packaged WKWebView build.
     if (/^Win/.test(navigator.platform)) window.gdCanRecord = true;
+    // The web app offers passkeys (Touch ID) in the shell only when this is true (passkeys.rs).
+    if (window.__GD_PASSKEYS__ === true) window.gdPasskeys = true;
   } catch (_e) { /* ignore */ }
 
   // ---- Notifications (macOS) ------------------------------------------------
