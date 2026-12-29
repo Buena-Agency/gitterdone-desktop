@@ -7,10 +7,13 @@ import { test } from 'node:test';
 const root = new URL('../', import.meta.url);
 const read = (path) => readFileSync(new URL(path, root), 'utf8');
 const json = (path) => JSON.parse(read(path));
-const commands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_set_quick_task_shortcuts',
-  'gd_open_task', 'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_quit_and_install'];
-const mainCommands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_set_quick_task_shortcuts',
-  'gd_quit_and_install'];
+const commands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_set_quick_task_shortcuts', 'gd_open_task',
+  'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_quit_and_install',
+  'gd_notification_permission', 'gd_request_notifications', 'gd_notify', 'gd_close_notification',
+  'gd_push_register', 'gd_push_unregister', 'gd_push_take_open'];
+const mainCommands = ['gd_focus_started', 'gd_app_ready', 'gd_log', 'gd_set_badge', 'gd_set_quick_task_shortcuts', 'gd_quit_and_install',
+  'gd_notification_permission', 'gd_request_notifications', 'gd_notify', 'gd_close_notification',
+  'gd_push_register', 'gd_push_unregister', 'gd_push_take_open'];
 const pillCommands = ['gd_open_task', 'gd_resize_pill', 'gd_move_pill', 'gd_set_anim', 'gd_log'];
 
 function permissionCommands(identifier) {
